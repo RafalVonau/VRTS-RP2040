@@ -21,9 +21,10 @@ pico_sdk_init()
 # Add it as a library
 add_library(${PROJECT_NAME} INTERFACE)
 
+add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/src/)
 
 # Add libraries in subdirectories
-add_subdirectory(vrtos) # VRTOS lib
+add_subdirectory(vrts) # VRTOS lib
 
 
 # Examples
@@ -31,16 +32,16 @@ add_subdirectory(examples)
 
 # Define public header files
 target_include_directories(${PROJECT_NAME} INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/vrts/src/
     # current project
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/vrts/
 )
 
 # Link libraries
 target_link_libraries(${PROJECT_NAME} INTERFACE
     # ioLibrary_Driver
-    vrtos
+    vrts
 
     # port
     pico_stdlib
@@ -64,5 +65,3 @@ add_compile_options(
     -Wno-unused-function # we have some for the docs that aren't called
     -Wno-maybe-uninitialized
     )
-
-

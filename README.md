@@ -1,8 +1,22 @@
 # Pico VRTOS - Cooperative Multitasker for Raspberry Pi Pico (RP2040)
 
-A lightweight, minimal cooperative multitasker (task scheduler) designed for ARM Cortex-M0+ microcontrollers, specifically configured and tested for the Raspberry Pi Pico (RP2040). 
+A lightweight, minimal cooperative multitasker (task scheduler) designed for ARM Cortex-M0+ microcontrollers, specifically configured and tested for the Raspberry Pi Pico (RP2040).
 
 This project is a port and adaptation based on the excellent work in [Corey-Wong/VRTOS](https://github.com/Corey-Wong/VRTOS).
+
+---
+
+## Single-Core Limitation
+
+**VRTOS can currently only be run on ONE core at a time (core0 by default).**
+
+The scheduler state (thread table, current/next thread pointers, relocated vector table, stack bookkeeping, etc.) is held in **statically allocated, global arrays and variables** — there is no per-core duplication of this state. Calling `VRTS_Init()` on both cores, or running any code path that assumes a second independent scheduler instance on core1, will corrupt shared state and lead to undefined behavior (typically a hard fault or silent memory corruption).
+
+If you need to use core1 in a VRTOS-based application:
+* Run VRTOS only on core0.
+* Use core1 for plain, scheduler-free work (e.g. via `multicore_launch_core1()`), driven by polling, FIFO messages, or hardware events — **not** by yielding into VRTOS, since VRTOS has no concept of "the other core."
+
+Turning VRTOS into a true per-core scheduler would require duplicating all of its static state per core (thread tables, `vrts_now_thread`/`vrts_next_thread`, vector table copy, etc.) and is not implemented in this version.
 
 ---
 
@@ -35,6 +49,63 @@ On the RP2040, the Vector Table is initially located in Flash memory (which is r
 * The PendSV vector entry (index 14) is modified to point to `vrts_pendsv_handler`.
 * The `VTOR` (Vector Table Offset Register) is updated to point to our RAM table.
 
+### 4. Automatic Yielding Inside the Pico SDK (`tight_loop_contents()` override)
+
+The Pico SDK calls a function called `tight_loop_contents()` in dozens of places throughout its low-level drivers whenever it needs to busy-wait for a hardware condition — for example, waiting for an I2C transaction to finish, a DMA channel to become idle, a UART TX FIFO to drain, a PLL to lock, an ADC conversion to complete, and so on. By default, `tight_loop_contents()` is defined in the SDK as a completely empty, `static __force_inline` no-op:
+
+```c
+// pico/platform/common.h (stock SDK)
+static __force_inline void tight_loop_contents(void) {}
+```
+
+Because it is `static` and force-inlined, this function has **no external linkage and cannot be overridden by a strong symbol, a `weak` attribute trick, or a linker-level override** — every translation unit that includes the header gets its own private copy, and the compiler inlines the (empty) body directly at every call site during compilation. A classic "define a strong symbol to replace a weak one" approach simply does not apply here, since there is no symbol resolution step involved at all — the substitution happens entirely inside the preprocessor/compiler, before the linker ever sees the code.
+
+To make **every busy-wait loop across the entire SDK** cooperatively yield to VRTOS instead of blocking the CPU, this project overrides the `pico/platform/common.h` header itself via **compiler include-path shadowing**, without modifying any file inside the actual Pico SDK checkout:
+
+1. A local copy of the header lives at:
+   ```
+   vrts/src/pico/platform/common.h
+   ```
+   with the body of `tight_loop_contents()` changed to call into VRTOS:
+   ```c
+   void tight_loop_contents(void);
+   ```
+
+2. The `vrts/CMakeLists.txt` adds this directory as a regular (non-`SYSTEM`) include path:
+   ```cmake
+   add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/src/)
+   ```
+   GCC always searches all `-I` (regular) include directories **before** any `-isystem` directory, regardless of the order they appear on the command line. Since the Pico SDK's own headers are pulled in as `-isystem` (as is standard for SDK-provided libraries), the local `pico/platform/common.h` is found first and shadows the SDK's version for every translation unit that includes it — including SDK source files themselves.
+
+3. The override guards the actual context switch with three runtime checks, so that `tight_loop_contents()` remains a safe no-op in contexts where yielding would be incorrect or dangerous:
+   * **Scheduler must be running** — before `VRTS_Init()` has completed (e.g. during early clock/PLL/XOSC bring-up in `runtime_init()`), there is no valid thread state to switch into.
+   * **Not inside an interrupt handler** — checked via the ARM `IPSR` register (`__get_IPSR() == 0` means Thread mode). Cooperative yielding from inside an ISR is meaningless; there is no "current thread" context.
+   * **Interrupts must not be disabled** — checked via `PRIMASK` (`__get_PRIMASK() == 0`). This is essential because several very short, interrupt-disabled busy-waits in the SDK — most notably `spin_lock_unsafe_blocking()` in `hardware/sync.h` — run with interrupts intentionally masked *by design*, on the assumption that the wait is extremely short. Triggering a PendSV-based context switch there would either silently do nothing (PendSV is itself a maskable exception and can't fire while `PRIMASK` is set) or, worse, defer the switch until interrupts are re-enabled elsewhere, breaking the atomicity the spinlock code relies on.
+
+With these three guards, calling `busy_wait_ms()`/`busy_wait_us()`, waiting on an I2C/SPI/UART/DMA/ADC/RTC/PLL/XOSC busy-flag, or blocking on a PIO FIFO — all of which internally call `tight_loop_contents()` — now transparently yields the CPU to other VRTOS threads instead of spinning, with no changes required to any individual SDK driver or to application code.
+
+**Verifying it works:** compare a task that blocks via a plain SDK busy-wait against one that yields via `VRTS_delay()`. If the override is active, the second task keeps running on schedule (e.g. printing a timestamped message roughly every 200 ms) even while the first task is inside a `busy_wait_ms(500)` call:
+
+```c
+void task1() {
+    while (1) {
+        gpio_put(PICO_DEFAULT_LED_PIN, 1);
+        busy_wait_ms(500);   // SDK busy-wait -> now yields via tight_loop_contents()
+        gpio_put(PICO_DEFAULT_LED_PIN, 0);
+        busy_wait_ms(500);
+    }
+}
+
+void task2() {
+    while (1) {
+        printf("task2 alive at %llu us\n", time_us_64());
+        VRTS_delay(200000);  // 200 ms, explicit cooperative yield
+    }
+}
+```
+
+If `task2` keeps printing roughly every 200 ms instead of being starved for the full 500 ms while `task1` busy-waits, the override is confirmed working.
+
 ---
 
 ## Directory Structure
@@ -50,7 +121,10 @@ On the RP2040, the Vector Table is initially located in Flash memory (which is r
 │   └── src/
 │       ├── vrts.c      # Thread creation, initialization, and cooperative yield
 │       ├── vrts.h      # API declarations and types
-│       └── vrts_pendsv.s # Assembly context switch handler
+│       ├── vrts_pendsv.s # Assembly context switch handler
+│       └── pico/
+│           └── platform/
+│               └── common.h # Local override of the SDK header (tight_loop_contents)
 └── examples/
     ├── blink/
     │   ├── CMakeLists.txt  # Blink executable target config
@@ -75,6 +149,8 @@ Registers a new thread with the scheduler.
 
 ### `void VRTS_Init(void)`
 Initializes the multitasker on the current core. This function relocates the Vector Table, registers the PendSV handler, configures its priority, switches the execution stack to the Process Stack Pointer (PSP) for the first task, and jumps to the first thread's handler. It does not return.
+
+> **Note:** Call this only once, on a single core (core0 by default). See [Single-Core Limitation](#️-single-core-limitation) above.
 
 ### `void let(void)`
 Yields processor time to the next thread. This sets the PendSV bit to trigger a context switch.
