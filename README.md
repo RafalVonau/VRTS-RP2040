@@ -129,13 +129,12 @@ If `task2` keeps printing roughly every 200 ms instead of being starved for the 
 ├── README.md           # This file
 ├── vrtos/              # Core VRTOS Library
 │   ├── CMakeLists.txt  # CMake library definition
+│   ├── sdk_overrides/  # Local override of the SDK header (tight_loop_contents)
 │   └── src/
 │       ├── vrts.c      # Thread creation, initialization, and cooperative yield
 │       ├── vrts.h      # API declarations and types
-│       ├── vrts_pendsv.s # Assembly context switch handler
-│       └── pico/
-│           └── platform/
-│               └── common.h # Local override of the SDK header (tight_loop_contents)
+│       └── vrts_pendsv.s # Assembly context switch handler
+│
 └── examples/
     ├── blink/
     │   ├── CMakeLists.txt  # Blink executable target config
