@@ -41,17 +41,17 @@ On the RP2040, the Vector Table is initially located in Flash memory (which is r
 
 ```text
 .
-├── README.md               # This file
-├── lib/
-│   └── vrtos/              # Core VRTOS Library
-│       ├── CMakeLists.txt  # CMake library definition
-│       └── src/
-│           ├── vrts.c      # Thread creation, initialization, and cooperative yield
-│           ├── vrts.h      # API declarations and types
-│           └── vrts_pendsv.s # Assembly context switch handler
+
+├── CMakeLists.txt      # Top-level CMake file for examples
+├── pico_sdk_import.cmake
+├── README.md           # This file
+├── vrtos/              # Core VRTOS Library
+│   ├── CMakeLists.txt  # CMake library definition
+│   └── src/
+│       ├── vrts.c      # Thread creation, initialization, and cooperative yield
+│       ├── vrts.h      # API declarations and types
+│       └── vrts_pendsv.s # Assembly context switch handler
 └── examples/
-    ├── CMakeLists.txt      # Top-level CMake file for examples
-    ├── pico_sdk_import.cmake
     ├── blink/
     │   ├── CMakeLists.txt  # Blink executable target config
     │   └── main.c          # Sample implementation
@@ -146,28 +146,23 @@ Ensure you have the following installed on your machine:
    cd <repo-name>
    ```
 
-2. **Navigate to the Examples Directory:**
-   ```bash
-   cd examples
-   ```
-
-3. **Create and Enter a Build Directory:**
+2. **Create and Enter a Build Directory:**
    ```bash
    mkdir -p build
    cd build
    ```
 
-4. **Run CMake Configuration:**
+3. **Run CMake Configuration:**
    ```bash
    cmake ..
    ```
 
-5. **Compile the Code:**
+4. **Compile the Code:**
    ```bash
    make -j$(nproc)
    ```
 
-This will produce the compiled binaries in `examples/build/blink/`, including:
+This will produce the compiled binaries in `build/examples/blink/`, including:
 * `blink.elf` (for debugging)
 * `blink.uf2` (ready to be flashed onto the Pico)
 
