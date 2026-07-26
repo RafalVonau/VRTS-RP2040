@@ -55,25 +55,31 @@ The Pico SDK calls a function called `tight_loop_contents()` in dozens of places
 
 ```c
 // pico/platform/common.h (stock SDK)
-static __force_inline void tight_loop_contents(void) {}
+static __force_inline void tight_loop_contents(void) { }
 ```
 
 Because it is `static` and force-inlined, this function has **no external linkage and cannot be overridden by a strong symbol, a `weak` attribute trick, or a linker-level override** — every translation unit that includes the header gets its own private copy, and the compiler inlines the (empty) body directly at every call site during compilation. A classic "define a strong symbol to replace a weak one" approach simply does not apply here, since there is no symbol resolution step involved at all — the substitution happens entirely inside the preprocessor/compiler, before the linker ever sees the code.
 
-To make **every busy-wait loop across the entire SDK** cooperatively yield to VRTOS instead of blocking the CPU, this project overrides the `pico/platform/common.h` header itself via **compiler include-path shadowing**, without modifying any file inside the actual Pico SDK checkout:
+To make **every busy-wait loop across the entire SDK** cooperatively yield to VRTOS instead of blocking the CPU, this project overrides the `pico/platform/common.h` header itself via **compiler include-path shadowing**, without modifying any file inside the actual Pico SDK (2.2.0) checkout:
 
 1. A local copy of the header lives at:
    ```
-   vrts/src/pico/platform/common.h
+   vrts/sdk_overrides/pico/platform/common.h
    ```
    with the body of `tight_loop_contents()` changed to call into VRTOS:
    ```c
-   void tight_loop_contents(void);
+   static __force_inline void tight_loop_contents(void) {
+       if ((g_vrts_initialized_on_core == vrts_core_num())
+           && vrts_get_ipsr() == 0          // not in ISR
+           && vrts_get_primask() == 0) {    // interrupts enabled
+           let();
+       }
+   }
    ```
 
-2. The `vrts/CMakeLists.txt` adds this directory as a regular (non-`SYSTEM`) include path:
+2. The `CMakeLists.txt` adds this directory as a regular (non-`SYSTEM`) include path:
    ```cmake
-   add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/src/)
+   add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/sdk_overrides/)
    ```
    GCC always searches all `-I` (regular) include directories **before** any `-isystem` directory, regardless of the order they appear on the command line. Since the Pico SDK's own headers are pulled in as `-isystem` (as is standard for SDK-provided libraries), the local `pico/platform/common.h` is found first and shadows the SDK's version for every translation unit that includes it — including SDK source files themselves.
 
@@ -85,6 +91,11 @@ To make **every busy-wait loop across the entire SDK** cooperatively yield to VR
 With these three guards, calling `busy_wait_ms()`/`busy_wait_us()`, waiting on an I2C/SPI/UART/DMA/ADC/RTC/PLL/XOSC busy-flag, or blocking on a PIO FIFO — all of which internally call `tight_loop_contents()` — now transparently yields the CPU to other VRTOS threads instead of spinning, with no changes required to any individual SDK driver or to application code.
 
 **Verifying it works:** compare a task that blocks via a plain SDK busy-wait against one that yields via `VRTS_delay()`. If the override is active, the second task keeps running on schedule (e.g. printing a timestamped message roughly every 200 ms) even while the first task is inside a `busy_wait_ms(500)` call:
+
+Note that you must take care of calls to `let()` in your own code that is not part of the SDK.
+
+**To disable** this override, comment out add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/sdk_overrides) in the `CMakeLists.txt` file. After doing so, rebuild your project. Now `busy_wait_ms()`/`busy_wait_us()` will no longer yield to other VRTOS threads and will instead spin in a busy-wait loop. You must not call them and implement your own busy-wait loop instead. The same applies to any other SDK busy-wait calls.
+
 
 ```c
 void task1() {

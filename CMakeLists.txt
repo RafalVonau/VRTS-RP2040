@@ -21,7 +21,8 @@ pico_sdk_init()
 # Add it as a library
 add_library(${PROJECT_NAME} INTERFACE)
 
-add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/src/)
+# Override SDK includes to override default tight_loop_contents implementation!
+add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/sdk_overrides)
 
 # Add libraries in subdirectories
 add_subdirectory(vrts) # VRTOS lib
