@@ -64,11 +64,6 @@ void VRTS_delay(uint32_t us);
  */
 void VRTS_Init(void);
 
-/*!
- * \brief Special function that wraps pico SDK tight loop to switch between tasks.
- */
-void tight_loop_contents(void);
-
 
 #ifdef __cplusplus
 }

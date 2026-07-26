@@ -71,8 +71,42 @@ bool running_in_sim(void);
  * makes it much easier to find tight loops, but also in the future \#ifdef-ed support for lockup
  * debugging might be added
  */
-void tight_loop_contents(void);
+#if 1
 
+static __force_inline uint32_t vrts_get_ipsr(void) {
+    uint32_t result;
+    __asm volatile ("mrs %0, ipsr" : "=r" (result));
+    return result;
+}
+
+static __force_inline uint32_t vrts_get_primask(void) {
+    uint32_t result;
+    __asm volatile ("mrs %0, primask" : "=r" (result) :: "memory");
+    return result;
+}
+
+static __force_inline unsigned int vrts_core_num(void) {
+    return (*(uint32_t *) (_u(0xd0000000)));
+}
+
+
+void let(void);
+
+extern volatile unsigned int g_vrts_initialized_on_core;
+
+/*!
+ * \brief Special function that wraps pico SDK tight loop to switch between tasks.
+ */
+static __force_inline void tight_loop_contents(void) {
+    if ((g_vrts_initialized_on_core == vrts_core_num())
+        && vrts_get_ipsr() == 0          // not in ISR
+        && vrts_get_primask() == 0) {    // interrupts enabled
+        let();
+    }
+}
+#else
+static __force_inline void tight_loop_contents(void) { }
+#endif
 
 #define host_safe_hw_ptr(x) ((uintptr_t)(x))
 #define native_safe_hw_ptr(x) host_safe_hw_ptr(x)

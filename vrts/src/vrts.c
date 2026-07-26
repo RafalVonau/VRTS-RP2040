@@ -138,27 +138,6 @@ void let(void) {
 }
 
 
-static __force_inline uint32_t tlc_get_ipsr(void) {
-    uint32_t result;
-    __asm volatile ("mrs %0, ipsr" : "=r" (result));
-    return result;
-}
-
-static __force_inline uint32_t tlc_get_primask(void) {
-    uint32_t result;
-    __asm volatile ("mrs %0, primask" : "=r" (result) :: "memory");
-    return result;
-}
-
-void tight_loop_contents(void) {
-    if ((g_vrts_initialized_on_core == get_core_num())
-        && tlc_get_ipsr() == 0          // not in ISR
-        && tlc_get_primask() == 0) {    // interrupts enabled
-        let();
-    }
-}
-
-
 /*!
  * \brief Delays execution for a specified number of microseconds.
  * \param us The number of microseconds to delay.
