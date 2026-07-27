@@ -18,11 +18,16 @@ set(CMAKE_CXX_STANDARD 17)
 # Initialize the SDK
 pico_sdk_init()
 
+if(PICO_SDK_VERSION_STRING VERSION_LESS "2.2.0")
+    message(FATAL_ERROR "Pico SDK 2.2.0 or newer is required, found: ${PICO_SDK_VERSION_STRING}")
+endif()
+
 # Add it as a library
 add_library(${PROJECT_NAME} INTERFACE)
 
 # Override SDK includes to override default tight_loop_contents implementation!
 add_compile_options(-I${CMAKE_CURRENT_SOURCE_DIR}/vrts/sdk_overrides)
+# add_compile_options(-DPICO_TIME_DEFAULT_ALARM_POOL_DISABLED=1)
 
 # Add libraries in subdirectories
 add_subdirectory(vrts) # VRTOS lib

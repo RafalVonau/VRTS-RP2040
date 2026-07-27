@@ -10,6 +10,10 @@ target_include_directories(VRTOS_FILES INTERFACE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         )
 
+#target_compile_definitions(VRTOS_FILES INTERFACE
+#            PICO_TIME_DEFAULT_ALARM_POOL_DISABLED=1
+#        )
+
 target_link_libraries(VRTOS_FILES PUBLIC
         # port
         pico_stdlib

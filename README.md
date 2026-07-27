@@ -49,7 +49,7 @@ On the RP2040, the Vector Table is initially located in Flash memory (which is r
 * The PendSV vector entry (index 14) is modified to point to `vrts_pendsv_handler`.
 * The `VTOR` (Vector Table Offset Register) is updated to point to our RAM table.
 
-### 4. Automatic Yielding Inside the Pico SDK (`tight_loop_contents()` override)
+### 4. Automatic Yielding Inside the Pico SDK ( use version 2.2.0 )  (`tight_loop_contents()` override)
 
 The Pico SDK calls a function called `tight_loop_contents()` in dozens of places throughout its low-level drivers whenever it needs to busy-wait for a hardware condition — for example, waiting for an I2C transaction to finish, a DMA channel to become idle, a UART TX FIFO to drain, a PLL to lock, an ADC conversion to complete, and so on. By default, `tight_loop_contents()` is defined in the SDK as a completely empty, `static __force_inline` no-op:
 
