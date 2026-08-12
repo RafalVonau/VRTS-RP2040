@@ -49,7 +49,7 @@ On the RP2040, the Vector Table is initially located in Flash memory (which is r
 * The PendSV vector entry (index 14) is modified to point to `vrts_pendsv_handler`.
 * The `VTOR` (Vector Table Offset Register) is updated to point to our RAM table.
 
-### 4. Automatic Yielding Inside the Pico SDK ( use version 2.2.0 )  (`tight_loop_contents()` override)
+### 4. Automatic Yielding Inside the Pico SDK ( use version 2.2.0 or 2.3.0 )  (`tight_loop_contents()` override)
 
 The Pico SDK calls a function called `tight_loop_contents()` in dozens of places throughout its low-level drivers whenever it needs to busy-wait for a hardware condition — for example, waiting for an I2C transaction to finish, a DMA channel to become idle, a UART TX FIFO to drain, a PLL to lock, an ADC conversion to complete, and so on. By default, `tight_loop_contents()` is defined in the SDK as a completely empty, `static __force_inline` no-op:
 
@@ -60,7 +60,7 @@ static __force_inline void tight_loop_contents(void) { }
 
 Because it is `static` and force-inlined, this function has **no external linkage and cannot be overridden by a strong symbol, a `weak` attribute trick, or a linker-level override** — every translation unit that includes the header gets its own private copy, and the compiler inlines the (empty) body directly at every call site during compilation. A classic "define a strong symbol to replace a weak one" approach simply does not apply here, since there is no symbol resolution step involved at all — the substitution happens entirely inside the preprocessor/compiler, before the linker ever sees the code.
 
-To make **every busy-wait loop across the entire SDK** cooperatively yield to VRTOS instead of blocking the CPU, this project overrides the `pico/platform/common.h` header itself via **compiler include-path shadowing**, without modifying any file inside the actual Pico SDK (2.2.0) checkout:
+To make **every busy-wait loop across the entire SDK** cooperatively yield to VRTOS instead of blocking the CPU, this project overrides the `pico/platform/common.h` header itself via **compiler include-path shadowing**, without modifying any file inside the actual Pico SDK (2.2.0/2.3.0) checkout:
 
 1. A local copy of the header lives at:
    ```
